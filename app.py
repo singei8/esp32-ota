@@ -261,8 +261,9 @@ def draw_ui():
 
     # 标题栏：股票行情四个 16x16 中文字，右上角显示 LIVE/OFF。
     fb.fill_rect(2, 2, 124, 17, HEADER_BG)
-    draw_cn16("股", 4, 2, TEXT)
-    draw_cn16("票", 20, 2, TEXT)
+    # 本次 OTA 测试的小改动：标题从股票行情改为自选行情。
+    draw_cn16("自", 4, 2, TEXT)
+    draw_cn16("选", 20, 2, TEXT)
     draw_cn16("行", 36, 2, TEXT)
     draw_cn16("情", 52, 2, TEXT)
     fill_circle(86, 9, 2, GREEN if online else RED)
