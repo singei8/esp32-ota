@@ -483,7 +483,7 @@ def fetch_quotes():
     try:
         body = http_get_bytes(
             "qt.gtimg.cn",
-            "/q=sz300750,sh515880,sh603225"
+            "/q=sz300750,sh515880,sh603225,sh600519"
         )
         q = parse_quotes(body)
         if not q:
