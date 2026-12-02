@@ -1,0 +1,30 @@
+{
+  "version": "20261202-142525",
+  "files": [
+    {
+      "name": "app.py",
+      "size": 17001,
+      "sha256": "525ddb5afc6de0fe8e5beb31f6a22e43c91eeca28f86801e93b7c6d8ab8e3dab"
+    },
+    {
+      "name": "stockfont.py",
+      "size": 4719,
+      "sha256": "80f7f50b274b11e86e2daa5c32d2fb40a6238d1fdb56564e564bc6e66adfe056"
+    },
+    {
+      "name": "st7735.py",
+      "size": 7052,
+      "sha256": "55c64b5128f32bff630a6242e64243172f8e44f740eda08353707dbe669fc6f0"
+    },
+    {
+      "name": "ili9163.py",
+      "size": 1912,
+      "sha256": "49ee86b8b72f880d9cfecb5ddd2bfd38889f2f820e401741ba44e02825d020be"
+    },
+    {
+      "name": "heartbeat.py",
+      "size": 2591,
+      "sha256": "5cdef2e45d290cdea67e2011b4fb75e9f8aa74f681f4a0034dffb23316c8ef8f"
+    }
+  ]
+}
