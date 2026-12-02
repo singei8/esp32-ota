@@ -26,6 +26,9 @@ from stockfont import FONTS16, FONTS12
 # 启动板载 LED 1Hz 心跳：亮 0.5 秒、灭 0.5 秒，用于判断程序是否仍在运行。
 import heartbeat
 
+# OTA 客户端：app 运行期间每 10 分钟检查一次更新。
+import ota
+
 # ===== WiFi 参数 =====
 # 手机热点必须是 2.4GHz，ESP32 一般不支持 5GHz。
 # WiFi 账号密码不放进公开 OTA 仓库，放在设备本地 config.py 中
@@ -506,6 +509,7 @@ else:
 # 首次数据到手后绘制完整界面。
 show_ui()
 last_fetch = time.ticks_ms()
+last_ota = time.ticks_ms()
 
 # ===== 主循环 =====
 # 每 10 秒拉一次行情；其余时间只 sleep，不占用 SPI。
