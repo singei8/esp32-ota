@@ -26,6 +26,8 @@ FILES = [
     "st7735.py",
     "ili9163.py",
     "heartbeat.py",
+    "ec11.py",
+    "stockchart.py",
 ]
 
 
