@@ -110,9 +110,7 @@ STOCKS = (
 QUOTES = {}       # 行情缓存：code -> {"price": 价格, "pct": 涨跌幅}
 online = False    # 最近一次行情请求是否成功
 
-# ===== 页面和分时图状态 =====
-PAGE_NAMES = ("行情", "时钟", "更多")
-page_index = 0       # 当前顶部页签
+# ===== 分时图状态 =====
 view_mode = 0        # 0=列表，1=分时图
 chart_state = None   # stockchart 模块返回的状态字典
 
@@ -268,30 +266,6 @@ def fmt_price(p):
     return "%.2f" % p
 
 
-def draw_header():
-    """绘制顶部三个页签和联网状态块。"""
-    fb.fill_rect(2, 2, 124, 17, HEADER_BG)
-
-    for i, label in enumerate(PAGE_NAMES):
-        x = 4 + i * 36
-        color = NEON if i == page_index else DIM
-        draw_cn16(label[0], x, 2, color)
-        draw_cn16(label[1], x + 16, 2, color)
-        if i == page_index:
-            fb.hline(x, 18, 32, NEON)
-
-    # 右上角 8x8 联网状态块：绿色正常，红色断网。
-    fb.fill_rect(116, 5, 8, 8, GREEN if online else RED)
-    fb.hline(2, 19, 124, NEON_DIM)
-
-
-def draw_placeholder(cn1, cn2, sub):
-    """绘制时钟页和第三个预留页的占位界面。"""
-    draw_cn16(cn1, 48, 44, NEON)
-    draw_cn16(cn2, 64, 44, NEON)
-    fb.text(sub, (W - len(sub) * 8) // 2, 72, DIM)
-
-
 def draw_ui():
     """绘制完整行情界面。
 
@@ -305,15 +279,17 @@ def draw_ui():
     fb.fill_rect(0, 0, 2, H, NEON_DIM)
     fb.fill_rect(W - 2, 0, 2, H, NEON_DIM)
 
-    draw_header()
+    # 标题栏：6 个 16x16 中文字 单片机爱好者。
+    # 右上角不再显示 LIVE/OFF 文字，改成 8x8 色块，节省横向空间：
+    # 绿色 = 联网正常，红色 = 断网。
+    fb.fill_rect(2, 2, 124, 17, HEADER_BG)
+    title = "单片机爱好者"
+    for i, ch in enumerate(title):
+        draw_cn16(ch, 2 + i * 16, 2, TEXT)
 
-    # 非行情页先画占位内容，不再绘制股票行。
-    if page_index == 1:
-        draw_placeholder("时", "钟", "CLOCK PAGE")
-        return
-    if page_index == 2:
-        draw_placeholder("更", "多", "PAGE 3 RESERVED")
-        return
+    status_color = GREEN if online else RED
+    fb.fill_rect(112, 5, 8, 8, status_color)
+    fb.hline(2, 19, 124, NEON_DIM)
 
     # 三行股票：每行高 34px，从 y=22 开始排列。
     for i, item in enumerate(STOCKS):
@@ -593,94 +569,59 @@ chart_ctx = {
     "quotes": QUOTES,
 }
 
-def close_chart():
-    """退出分时图并卸载 stockchart，释放内存。"""
-    global view_mode, chart_state, stockchart
-    view_mode = 0
-    chart_state = None
-    try:
-        del stockchart
-    except Exception:
-        pass
-    sys.modules.pop("stockchart", None)
-    gc.collect()
-
-
 # ===== 主循环 =====
-# 单层滚动：旋转会在 行情股票 -> 时钟 -> 更多 之间连续滚动。
-# 不再使用长按；顶部页签和当前页面始终同步。
+# 每 5ms 扫描一次编码器；列表行情 10 秒刷新，分时图 30 秒刷新。
 while True:
     encoder.scan()
-    pressed = encoder.get_pressed()
     steps = encoder.get_delta()
+    pressed = encoder.get_pressed()
 
-    if view_mode == 1:
-        # 分时图：旋转移光标，短按返回行情列表。
+    if view_mode == 0:
+        # 列表模式：旋转换股票，按压进入分时图。
+        if steps:
+            selected = (selected + steps) % len(STOCKS)
+            show_ui()
+
+        if pressed:
+            confirmed = selected
+            print("OPEN CHART", STOCKS[selected][0])
+            try:
+                # 按需加载，避免分时图代码长期占用启动内存。
+                import stockchart
+                chart_state = stockchart.open_chart(chart_ctx, selected)
+                view_mode = 1
+            except Exception as e:
+                print("CHART error:", e)
+                view_mode = 0
+                chart_state = None
+                show_ui()
+
+        # 列表行情每 10 秒刷新。
+        if time.ticks_diff(time.ticks_ms(), last_fetch) > REFRESH_MS:
+            fetch_quotes()
+            show_ui()
+            last_fetch = time.ticks_ms()
+    else:
+        # 分时图模式：旋转移动光标，按压返回列表。
         if steps and chart_state is not None:
             stockchart.move_cursor(chart_ctx, chart_state, steps)
 
         if pressed:
-            close_chart()
+            view_mode = 0
+            chart_state = None
             print("BACK TO LIST")
+            # 卸载分时图模块，释放它占用的内存。
+            try:
+                del stockchart
+            except Exception:
+                pass
+            sys.modules.pop("stockchart", None)
+            gc.collect()
             show_ui()
 
+        # 分时图每 30 秒刷新。
         if chart_state is not None:
             stockchart.maybe_refresh(chart_ctx, chart_state)
 
-    else:
-        if steps:
-            if page_index == 0:
-                new_selected = selected + steps
-                if new_selected < 0:
-                    # 从第一只股票继续往前滚，进入第三个页面
-                    page_index = 2
-                    selected = 0
-                elif new_selected >= len(STOCKS):
-                    # 从最后一只股票继续往后滚，进入时钟页
-                    page_index = 1
-                    selected = 0
-                else:
-                    selected = new_selected
-            elif page_index == 1:
-                if steps > 0:
-                    page_index = 2
-                else:
-                    page_index = 0
-                    selected = len(STOCKS) - 1
-            else:
-                if steps > 0:
-                    page_index = 0
-                    selected = 0
-                else:
-                    page_index = 1
-            show_ui()
-
-        if pressed:
-            if page_index == 0:
-                confirmed = selected
-                print("OPEN CHART", STOCKS[selected][0])
-                try:
-                    # 进入分时图前先回收一次，尽量给 stockchart 留连续内存。
-                    gc.collect()
-                    import stockchart
-                    chart_state = stockchart.open_chart(chart_ctx, selected)
-                    view_mode = 1
-                except Exception as e:
-                    print("CHART error:", e)
-                    view_mode = 0
-                    chart_state = None
-                    show_ui()
-            else:
-                # 时钟页/更多页短按回到行情页
-                page_index = 0
-                selected = 0
-                print("BACK TO QUOTES")
-                show_ui()
-
-        # 只有行情页才刷新股票行情。
-        if page_index == 0 and time.ticks_diff(time.ticks_ms(), last_fetch) > REFRESH_MS:
-            fetch_quotes()
-            show_ui()
-            last_fetch = time.ticks_ms()
-
+    # 5ms 轮询既能及时响应编码器，又不会占满 CPU。
     time.sleep_ms(5)
