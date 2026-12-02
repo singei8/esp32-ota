@@ -259,15 +259,16 @@ def draw_ui():
     fb.fill_rect(0, 0, 2, H, NEON_DIM)
     fb.fill_rect(W - 2, 0, 2, H, NEON_DIM)
 
-    # 标题栏：股票行情四个 16x16 中文字，右上角显示 LIVE/OFF。
+    # 标题栏：6 个 16x16 中文字 单片机爱好者。
+    # 右上角不再显示 LIVE/OFF 文字，改成 8x8 色块，节省横向空间：
+    # 绿色 = 联网正常，红色 = 断网。
     fb.fill_rect(2, 2, 124, 17, HEADER_BG)
-    # 本次 OTA 测试的小改动：标题从股票行情改为自选行情。
-    draw_cn16("自", 4, 2, TEXT)
-    draw_cn16("选", 20, 2, TEXT)
-    draw_cn16("行", 36, 2, TEXT)
-    draw_cn16("情", 52, 2, TEXT)
-    fill_circle(86, 9, 2, GREEN if online else RED)
-    fb.text("LIVE" if online else "OFF", 92, 6, GREEN if online else RED)
+    title = "单片机爱好者"
+    for i, ch in enumerate(title):
+        draw_cn16(ch, 2 + i * 16, 2, TEXT)
+
+    status_color = GREEN if online else RED
+    fb.fill_rect(112, 5, 8, 8, status_color)
     fb.hline(2, 19, 124, NEON_DIM)
 
     # 三行股票：每行高 34px，从 y=22 开始排列。
