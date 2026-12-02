@@ -96,6 +96,7 @@ STOCKS = (
     ("宁德时代", "300750", "sz300750"),
     ("通信ETF国泰", "515880", "sh515880"),
     ("新凤鸣", "603225", "sh603225"),
+    ("贵州茅台", "600519", "sh600519"),
 )
 
 QUOTES = {}       # 行情缓存：code -> {"price": 价格, "pct": 涨跌幅}
@@ -271,9 +272,10 @@ def draw_ui():
     # 三行股票：每行高 34px，从 y=22 开始排列。
     for i, item in enumerate(STOCKS):
         name, code, symbol = item
-        row_y = 22 + i * 34
+        # 四行紧凑布局：每行 26px，四个股票正好放进 128px 高度。
+        row_y = 22 + i * 26
         bg = ROW_BG1 if (i % 2 == 0) else ROW_BG2
-        fb.fill_rect(2, row_y, 124, 33, bg)
+        fb.fill_rect(2, row_y, 124, 25, bg)
 
         # 从行情缓存取数据；没有数据时显示 --，但保留布局。
         q = QUOTES.get(code)
@@ -295,15 +297,15 @@ def draw_ui():
             up = None
 
         # 左侧 3px 色条用涨跌颜色，快速表达方向。
-        fb.fill_rect(2, row_y, 3, 33, color)
-        draw_mixed_name(name, 5, row_y + 2, TEXT)
-        fb.text(code, 5, row_y + 16, DIM)
+        fb.fill_rect(2, row_y, 3, 25, color)
+        draw_mixed_name(name, 5, row_y + 1, TEXT)
+        fb.text(code, 5, row_y + 13, DIM)
 
         if q:
             # 价格右对齐：每个 8x8 字符宽 8px。
             price_s = fmt_price(q["price"])
             px = 126 - len(price_s) * 8
-            fb.text(price_s, px, row_y + 2, TEXT)
+            fb.text(price_s, px, row_y + 1, TEXT)
 
             # 涨跌幅也右对齐；箭头放在文字左侧。
             pct_s = "%+.1f%%" % pct
@@ -311,14 +313,14 @@ def draw_ui():
             ax = tx - 6
             if ax < 70:
                 ax = 70
-            draw_arrow(ax, row_y + 14, up, color)
-            fb.text(pct_s, tx, row_y + 14, color)
+            draw_arrow(ax, row_y + 13, up, color)
+            fb.text(pct_s, tx, row_y + 13, color)
         else:
             # 网络失败或还没拿到数据时的占位显示。
-            fb.text("--", 110, row_y + 2, DIM)
-            fb.text("--", 110, row_y + 14, DIM)
+            fb.text("--", 110, row_y + 1, DIM)
+            fb.text("--", 110, row_y + 13, DIM)
 
-        fb.hline(4, row_y + 32, 120, NEON_DIM)
+        fb.hline(4, row_y + 25, 120, NEON_DIM)
 
 
 def show_ui():

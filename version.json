@@ -1,15 +1,15 @@
 {
-  "version": "20261202-144425",
+  "version": "20261202-153708",
   "files": [
     {
       "name": "app.py",
-      "size": 17113,
-      "sha256": "ff5d94cb7be0e1e4c3bc575398cfb7457dd514f8f361582e9433d6c656817477"
+      "size": 17245,
+      "sha256": "c83d57ffd04f6acf5fee185146d650f31c87c4ce3786d637980fbcb7cde8ced0"
     },
     {
       "name": "stockfont.py",
-      "size": 4719,
-      "sha256": "80f7f50b274b11e86e2daa5c32d2fb40a6238d1fdb56564e564bc6e66adfe056"
+      "size": 5910,
+      "sha256": "317421d02edd392f20bfc1e969fcc1d624ce112dbd202c3fc40ba26975637497"
     },
     {
       "name": "st7735.py",
