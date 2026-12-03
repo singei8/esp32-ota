@@ -28,6 +28,9 @@ FILES = [
     "heartbeat.py",
     "ec11.py",
     "stockchart.py",
+    "clockpage.py",
+    "clockfont.py",
+    "morepage.py",
 ]
 
 

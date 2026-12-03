@@ -1,15 +1,15 @@
 {
-  "version": "20261203-001216",
+  "version": "20261203-134237",
   "files": [
     {
       "name": "app.py",
-      "size": 20785,
-      "sha256": "7e075c18d80020f20f4d99c04db3ae5232076069870f44cb867652b4a27d08fe"
+      "size": 25888,
+      "sha256": "038828c331c57535a94298584d77363dc3a13e4eef28b44d0c15900f56cb1587"
     },
     {
       "name": "stockfont.py",
-      "size": 8854,
-      "sha256": "b4897513e58220278e7f8423b19796f492bb0f0411f7703e83fe1770456eeb6b"
+      "size": 2947,
+      "sha256": "23cbbac4a5fca2ae3f291bcc7b5f97404fcc25d9f79aec6eba9098cdd5543a48"
     },
     {
       "name": "st7735.py",
@@ -28,13 +28,28 @@
     },
     {
       "name": "ec11.py",
-      "size": 3830,
-      "sha256": "d76a436da844d83ccc7d09bb306a71b33f40ad474b78cc7d1797b491611c52a4"
+      "size": 4605,
+      "sha256": "79826d7d8ca0885be34864374c52a818b52c7cc612104e1c378c08f288ebfafa"
     },
     {
       "name": "stockchart.py",
-      "size": 9371,
-      "sha256": "772137f932ec1956fa1b60881ef43a39b70fb8b941d4db9dcf982ffd7da34057"
+      "size": 10414,
+      "sha256": "3db48cb57a20176c02c82933ef6d46eafebabc8767bbbcd1b810665c2fac87e6"
+    },
+    {
+      "name": "clockpage.py",
+      "size": 13484,
+      "sha256": "ae53eecdd2d5501625a1be3eb54865c549158bc1be7193f3f295f52bd4f4c86a"
+    },
+    {
+      "name": "clockfont.py",
+      "size": 4126,
+      "sha256": "6a95b4b73da13c647d25a74bdf2752b39fbb5a915e6c075c75f7de6ad45549c9"
+    },
+    {
+      "name": "morepage.py",
+      "size": 1406,
+      "sha256": "92ce498293991e4369026a8346777ed5bc47c9833c3752770abce063e0335dca"
     }
   ]
 }

@@ -12,15 +12,20 @@
 
 import time
 import socket
+from array import array
 
 PLOT_X = 22
 PLOT_Y = 30
 PLOT_W = 102
 PLOT_H = 68
+HOST = "push2.eastmoney.com"
+_HOST_IP = None
 
 
 def fmt_hhmm(t):
-    return t[:2] + ":" + t[2:]
+    """t 是 0930 这样的整数，转成 09:30。"""
+    s = "%04d" % t
+    return s[:2] + ":" + s[2:]
 
 
 def chart_y(price, lo, hi):
@@ -41,7 +46,7 @@ def _parse_row(row, times, prices):
         price = float(row[c1 + 1:])
     except Exception:
         return
-    times.append(t)
+    times.append(int(t))
     prices.append(price)
 
 
@@ -62,15 +67,20 @@ def fetch_minute(ctx, symbol):
         + "&fields2=f51,f53"
         + "&iscr=0&ndays=1"
     )
-    host = "push2.eastmoney.com"
+    host = HOST
     s = None
+    global _HOST_IP
     try:
-        infos = socket.getaddrinfo(host, 80)
-        addr = infos[0][-1]
-        for info in infos:
-            if info[0] == socket.AF_INET:
-                addr = info[-1]
-                break
+        # 第一次解析后缓存 IP，后续打开分时图不再重复 DNS。
+        if _HOST_IP is None:
+            infos = socket.getaddrinfo(host, 80)
+            addr = infos[0][-1]
+            for info in infos:
+                if info[0] == socket.AF_INET:
+                    addr = info[-1]
+                    break
+            _HOST_IP = addr
+        addr = _HOST_IP
 
         s = socket.socket()
         s.settimeout(10)
@@ -96,8 +106,9 @@ def fetch_minute(ctx, symbol):
             raise OSError("http status " + str(status))
 
         buf = bytearray(head[sep + 4:])
-        times = []
-        prices = []
+        # 用紧凑数组存 241 个点，避免 241 个字符串/float 对象占堆。
+        times = array("H")
+        prices = array("f")
         prev_close = 0.0
         state = 0  # 0找preClose 1找trends 2解析行
         pre_marker = b'"preClose":'
@@ -140,10 +151,28 @@ def fetch_minute(ctx, symbol):
 
         if len(prices) < 2:
             raise OSError("no minute data")
+
+        # 128 像素屏幕最多画 102 个横向点，241 点没必要全保留。
+        # 隔点采样到约 121 点，减少数组和绘图压力。
+        if len(prices) > 130:
+            t2 = array("H")
+            p2 = array("f")
+            i = 0
+            while i < len(prices):
+                t2.append(times[i])
+                p2.append(prices[i])
+                i += 2
+            if t2[-1] != times[-1]:
+                t2.append(times[-1])
+                p2.append(prices[-1])
+            times = t2
+            prices = p2
+
         if prev_close <= 0:
             prev_close = prices[0]
         return times, prices, prev_close, prices[-1]
     except Exception as e:
+        _HOST_IP = None
         print("MINUTE error:", e)
         return None
     finally:

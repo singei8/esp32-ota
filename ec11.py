@@ -33,6 +33,7 @@ class EC11:
     # 实测这块 EC11 一个机械定位对应 2 个正交状态跳变。
     # 之前设成 4 时需要转两格才动，所以改成 2。
     DETENT_TRANSITIONS = 2
+    PRESS_LOCKOUT_MS = 350
 
     def __init__(self, pin_a=32, pin_b=33, pin_sw=25, reverse=False):
         """初始化 A/B 相和按压开关。
@@ -54,6 +55,10 @@ class EC11:
         self._sw_last = 1
         self._sw_change = time.ticks_ms()
         self._pressed = False
+        self._last_press_ms = 0
+        self._press_start = 0
+        self._long_sent = False
+        self._long_pressed = False
 
     def _read_state(self):
         """读取 A/B 两相的当前电平。"""
@@ -91,8 +96,19 @@ class EC11:
             self._sw_stable = raw
         elif time.ticks_diff(time.ticks_ms(), self._sw_change) >= 30:
             # 从高变低表示按下，只在按下的瞬间产生一次事件
+            now = time.ticks_ms()
             if self._sw_stable == 0 and self._sw_last == 1:
-                self._pressed = True
+                # 350ms 内不允许第二次短按，滤掉按键释放抖动。
+                if time.ticks_diff(now, self._last_press_ms) >= self.PRESS_LOCKOUT_MS:
+                    self._pressed = True
+                    self._last_press_ms = now
+                    self._press_start = now
+                    self._long_sent = False
+            elif (self._sw_stable == 0 and self._sw_last == 0
+                  and not self._long_sent):
+                if time.ticks_diff(now, self._press_start) >= 700:
+                    self._long_pressed = True
+                    self._long_sent = True
             self._sw_last = self._sw_stable
 
     def get_delta(self):

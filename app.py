@@ -110,9 +110,15 @@ STOCKS = (
 QUOTES = {}       # 行情缓存：code -> {"price": 价格, "pct": 涨跌幅}
 online = False    # 最近一次行情请求是否成功
 
-# ===== 分时图状态 =====
+# ===== 页面和分时图状态 =====
+PAGE_NAMES = ("行情", "时钟", "更多")
+page_index = 0       # 当前顶部页签
 view_mode = 0        # 0=列表，1=分时图
 chart_state = None   # stockchart 模块返回的状态字典
+clock_state = None   # clockpage 模块返回的状态字典
+clockpage = None     # 时钟页模块，按需加载
+morepage = None      # 更多页二维码模块，按需加载
+press_ignore_until = 0  # 按压锁，防止按键抖动造成刚进分时图又退出
 
 # ===== 初始化硬件 SPI =====
 # 只使用 MOSI 和 SCK，TFT 是单向显示，不需要 MISO。
@@ -266,6 +272,30 @@ def fmt_price(p):
     return "%.2f" % p
 
 
+def draw_header():
+    """绘制顶部三个页签和联网状态块。"""
+    fb.fill_rect(2, 2, 124, 17, HEADER_BG)
+
+    for i, label in enumerate(PAGE_NAMES):
+        x = 4 + i * 36
+        color = NEON if i == page_index else DIM
+        draw_cn16(label[0], x, 2, color)
+        draw_cn16(label[1], x + 16, 2, color)
+        if i == page_index:
+            fb.hline(x, 18, 32, NEON)
+
+    # 右上角 8x8 联网状态块：绿色正常，红色断网。
+    fb.fill_rect(116, 5, 8, 8, GREEN if online else RED)
+    fb.hline(2, 19, 124, NEON_DIM)
+
+
+def draw_placeholder(cn1, cn2, sub):
+    """绘制时钟页和第三个预留页的占位界面。"""
+    draw_cn16(cn1, 48, 44, NEON)
+    draw_cn16(cn2, 64, 44, NEON)
+    fb.text(sub, (W - len(sub) * 8) // 2, 72, DIM)
+
+
 def draw_ui():
     """绘制完整行情界面。
 
@@ -279,17 +309,21 @@ def draw_ui():
     fb.fill_rect(0, 0, 2, H, NEON_DIM)
     fb.fill_rect(W - 2, 0, 2, H, NEON_DIM)
 
-    # 标题栏：6 个 16x16 中文字 单片机爱好者。
-    # 右上角不再显示 LIVE/OFF 文字，改成 8x8 色块，节省横向空间：
-    # 绿色 = 联网正常，红色 = 断网。
-    fb.fill_rect(2, 2, 124, 17, HEADER_BG)
-    title = "单片机爱好者"
-    for i, ch in enumerate(title):
-        draw_cn16(ch, 2 + i * 16, 2, TEXT)
+    draw_header()
 
-    status_color = GREEN if online else RED
-    fb.fill_rect(112, 5, 8, 8, status_color)
-    fb.hline(2, 19, 124, NEON_DIM)
+    # 非行情页先画占位内容，不再绘制股票行。
+    if page_index == 1:
+        if clock_state is not None and clockpage is not None:
+            clockpage.draw(clock_ctx, clock_state)
+        else:
+            draw_placeholder("时", "钟", "CLOCK PAGE")
+        return
+    if page_index == 2:
+        if morepage is not None:
+            morepage.draw(more_ctx)
+        else:
+            draw_placeholder("更", "多", "QR PAGE")
+        return
 
     # 三行股票：每行高 34px，从 y=22 开始排列。
     for i, item in enumerate(STOCKS):
@@ -569,59 +603,197 @@ chart_ctx = {
     "quotes": QUOTES,
 }
 
+clock_ctx = {
+    "fb": fb,
+    "tft": tft,
+    "frame_buf": frame_buf,
+    "W": W,
+    "H": H,
+    "BG": BG,
+    "NEON": NEON,
+    "NEON_DIM": NEON_DIM,
+    "TEXT": TEXT,
+    "DIM": DIM,
+    "UP": UP,
+    "DOWN": DOWN,
+    "FLAT": FLAT,
+    "WHITE": WHITE,
+    "GREEN": GREEN,
+    "RED": RED,
+    "draw_scaled": draw_text_scaled,
+    "http_get": http_get_bytes,
+}
+
+
+more_ctx = {
+    "fb": fb,
+    "tft": tft,
+    "frame_buf": frame_buf,
+    "W": W,
+    "H": H,
+    "BG": BG,
+    "WHITE": WHITE,
+    "GREEN": GREEN,
+    "TEXT": TEXT,
+    "DIM": DIM,
+}
+
+
+def close_more():
+    """离开更多页时卸载二维码模块。"""
+    global morepage
+    try:
+        del morepage
+    except Exception:
+        pass
+    morepage = None
+    sys.modules.pop("morepage", None)
+    gc.collect()
+
+
+def close_clock():
+    """离开时钟页时卸载时钟模块，释放内存。"""
+    global clock_state, clockpage
+    clock_state = None
+    try:
+        del clockpage
+    except Exception:
+        pass
+    clockpage = None
+    sys.modules.pop("clockpage", None)
+    sys.modules.pop("clockfont", None)
+    gc.collect()
+
+
+def close_chart():
+    """退出分时图并卸载 stockchart，释放内存。"""
+    global view_mode, chart_state, stockchart, press_ignore_until
+    view_mode = 0
+    chart_state = None
+    press_ignore_until = time.ticks_ms() + 400
+    try:
+        del stockchart
+    except Exception:
+        pass
+    sys.modules.pop("stockchart", None)
+    gc.collect()
+
+
 # ===== 主循环 =====
-# 每 5ms 扫描一次编码器；列表行情 10 秒刷新，分时图 30 秒刷新。
+# 单层滚动：旋转会在 行情股票 -> 时钟 -> 更多 之间连续滚动。
+# 不再使用长按；顶部页签和当前页面始终同步。
 while True:
     encoder.scan()
-    steps = encoder.get_delta()
+    now = time.ticks_ms()
     pressed = encoder.get_pressed()
+    if time.ticks_diff(now, press_ignore_until) < 0:
+        pressed = False
+    steps = encoder.get_delta()
 
-    if view_mode == 0:
-        # 列表模式：旋转换股票，按压进入分时图。
-        if steps:
-            selected = (selected + steps) % len(STOCKS)
-            show_ui()
-
-        if pressed:
-            confirmed = selected
-            print("OPEN CHART", STOCKS[selected][0])
-            try:
-                # 按需加载，避免分时图代码长期占用启动内存。
-                import stockchart
-                chart_state = stockchart.open_chart(chart_ctx, selected)
-                view_mode = 1
-            except Exception as e:
-                print("CHART error:", e)
-                view_mode = 0
-                chart_state = None
-                show_ui()
-
-        # 列表行情每 10 秒刷新。
-        if time.ticks_diff(time.ticks_ms(), last_fetch) > REFRESH_MS:
-            fetch_quotes()
-            show_ui()
-            last_fetch = time.ticks_ms()
-    else:
-        # 分时图模式：旋转移动光标，按压返回列表。
+    if view_mode == 1:
+        # 分时图：旋转移光标，短按返回行情列表。
         if steps and chart_state is not None:
             stockchart.move_cursor(chart_ctx, chart_state, steps)
 
         if pressed:
-            view_mode = 0
-            chart_state = None
+            close_chart()
             print("BACK TO LIST")
-            # 卸载分时图模块，释放它占用的内存。
-            try:
-                del stockchart
-            except Exception:
-                pass
-            sys.modules.pop("stockchart", None)
-            gc.collect()
             show_ui()
 
-        # 分时图每 30 秒刷新。
         if chart_state is not None:
             stockchart.maybe_refresh(chart_ctx, chart_state)
 
-    # 5ms 轮询既能及时响应编码器，又不会占满 CPU。
+    else:
+        if page_index == 0:
+            # 行情页：旋转股票，按压分时图。
+            if steps:
+                new_selected = selected + steps
+                if new_selected < 0:
+                    page_index = 2
+                    selected = 0
+                elif new_selected >= len(STOCKS):
+                    page_index = 1
+                    selected = 0
+                else:
+                    selected = new_selected
+                show_ui()
+
+            if pressed:
+                confirmed = selected
+                print("OPEN CHART", STOCKS[selected][0])
+                try:
+                    gc.collect()
+                    import stockchart
+                    chart_state = stockchart.open_chart(chart_ctx, selected)
+                    view_mode = 1
+                    press_ignore_until = time.ticks_ms() + 800
+                except Exception as e:
+                    print("CHART error:", e)
+                    view_mode = 0
+                    chart_state = None
+                    show_ui()
+
+            # 只有仍在行情列表时才刷新股票。
+            if (view_mode == 0 and page_index == 0
+                    and time.ticks_diff(time.ticks_ms(), last_fetch) > REFRESH_MS):
+                fetch_quotes()
+                show_ui()
+                last_fetch = time.ticks_ms()
+
+        elif page_index == 1:
+            # 时钟页：第一次进入时按需加载；旋转翻页，戴按压进入/确认地区。
+            if clock_state is None:
+                try:
+                    gc.collect()
+                    import clockpage
+                    clock_state = clockpage.open_page(clock_ctx)
+                except Exception as e:
+                    print("CLOCK error:", e)
+                    clock_state = None
+
+            if clock_state is not None:
+                if clockpage.is_selecting(clock_state):
+                    if steps:
+                        clockpage.on_rotate(clock_ctx, clock_state, steps)
+                    if pressed:
+                        clockpage.on_press(clock_ctx, clock_state)
+                else:
+                    if steps:
+                        if steps > 0:
+                            page_index = 2
+                        else:
+                            page_index = 0
+                            selected = len(STOCKS) - 1
+                        close_clock()
+                        show_ui()
+                    elif pressed:
+                        clockpage.on_press(clock_ctx, clock_state)
+                    if clock_state is not None:
+                        clockpage.update(clock_ctx, clock_state)
+
+        else:
+            # 更多页：首次进入才加载二维码模块。
+            if morepage is None:
+                try:
+                    gc.collect()
+                    import morepage
+                    morepage.draw(more_ctx)
+                except Exception as e:
+                    print("QR PAGE error:", e)
+
+            if steps:
+                close_more()
+                if steps > 0:
+                    page_index = 0
+                    selected = 0
+                else:
+                    page_index = 1
+                show_ui()
+            elif pressed:
+                close_more()
+                page_index = 0
+                selected = 0
+                press_ignore_until = time.ticks_ms() + 300
+                show_ui()
+
     time.sleep_ms(5)
