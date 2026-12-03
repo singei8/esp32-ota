@@ -56,9 +56,6 @@ class EC11:
         self._sw_change = time.ticks_ms()
         self._pressed = False
         self._last_press_ms = 0
-        self._press_start = 0
-        self._long_sent = False
-        self._long_pressed = False
 
     def _read_state(self):
         """读取 A/B 两相的当前电平。"""
@@ -102,13 +99,6 @@ class EC11:
                 if time.ticks_diff(now, self._last_press_ms) >= self.PRESS_LOCKOUT_MS:
                     self._pressed = True
                     self._last_press_ms = now
-                    self._press_start = now
-                    self._long_sent = False
-            elif (self._sw_stable == 0 and self._sw_last == 0
-                  and not self._long_sent):
-                if time.ticks_diff(now, self._press_start) >= 700:
-                    self._long_pressed = True
-                    self._long_sent = True
             self._sw_last = self._sw_stable
 
     def get_delta(self):

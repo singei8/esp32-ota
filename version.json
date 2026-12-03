@@ -1,10 +1,10 @@
 {
-  "version": "20261203-134237",
+  "version": "20261203-174019",
   "files": [
     {
       "name": "app.py",
-      "size": 25888,
-      "sha256": "038828c331c57535a94298584d77363dc3a13e4eef28b44d0c15900f56cb1587"
+      "size": 24660,
+      "sha256": "562528c301c6764367b9f076fd1c8302b25dad48787004441f80f555b288ce84"
     },
     {
       "name": "stockfont.py",
@@ -28,18 +28,13 @@
     },
     {
       "name": "ec11.py",
-      "size": 4605,
-      "sha256": "79826d7d8ca0885be34864374c52a818b52c7cc612104e1c378c08f288ebfafa"
+      "size": 4148,
+      "sha256": "c771e912331296126721a51ec023befc1cd6bd5fde84b8e5a5fa93b5fc8c152d"
     },
     {
       "name": "stockchart.py",
-      "size": 10414,
-      "sha256": "3db48cb57a20176c02c82933ef6d46eafebabc8767bbbcd1b810665c2fac87e6"
-    },
-    {
-      "name": "clockpage.py",
-      "size": 13484,
-      "sha256": "ae53eecdd2d5501625a1be3eb54865c549158bc1be7193f3f295f52bd4f4c86a"
+      "size": 11283,
+      "sha256": "47f6ff568ec380be3ee74a0b02419b4f7924b2e153e877e318cdd8d986a707aa"
     },
     {
       "name": "clockfont.py",
@@ -47,9 +42,39 @@
       "sha256": "6a95b4b73da13c647d25a74bdf2752b39fbb5a915e6c075c75f7de6ad45549c9"
     },
     {
+      "name": "clockui.py",
+      "size": 17846,
+      "sha256": "da5144a9335393b0aa684820b552c15e376ee5feca3ef10534ed753f1d1a5157"
+    },
+    {
       "name": "morepage.py",
       "size": 1406,
       "sha256": "92ce498293991e4369026a8346777ed5bc47c9833c3752770abce063e0335dca"
+    },
+    {
+      "name": "netpage.py",
+      "size": 2029,
+      "sha256": "1b8878b3f37ac1eee0242b92717e1ee47d0e022059f0d0cfd5d0d8299539f16e"
+    },
+    {
+      "name": "wifi_store.py",
+      "size": 3355,
+      "sha256": "867da1c1511d1e683c3828cc1ecf7101da2e931bbcfba2e1de3bea52d8f46fb6"
+    },
+    {
+      "name": "wifisetup.py",
+      "size": 10171,
+      "sha256": "ad5efb7ed582bcdf6b57c01674d6e9d49f7e6dd03f58312262439dcf94b1203b"
+    },
+    {
+      "name": "webclient.py",
+      "size": 2263,
+      "sha256": "ed5499d83b5c6d8923f01ce4e4d9fa0ed0b0e497610ac8113bcddbdb18f594ff"
+    },
+    {
+      "name": "sharedbuf.py",
+      "size": 268,
+      "sha256": "d89db1f9fabfc55b48ff48a5745a31a01f745d2583fff5bedb9af8ad6e640351"
     }
   ]
 }

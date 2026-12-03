@@ -28,9 +28,14 @@ FILES = [
     "heartbeat.py",
     "ec11.py",
     "stockchart.py",
-    "clockpage.py",
     "clockfont.py",
+    "clockui.py",
     "morepage.py",
+    "netpage.py",
+    "wifi_store.py",
+    "wifisetup.py",
+    "webclient.py",
+    "sharedbuf.py",
 ]
 
 

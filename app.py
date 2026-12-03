@@ -21,6 +21,10 @@ import network
 import socket
 import sys
 
+# 整屏缓冲区由 main.py 在导入 app 之前通过 sharedbuf 申请。
+# 这样 app 代码本身不会先占住 32KB 连续内存。
+from sharedbuf import frame_buf, fb
+
 from ili9163 import ILI9163
 from stockfont import FONTS16, FONTS12
 from ec11 import EC11
@@ -52,16 +56,8 @@ HTTP_TIMEOUT = 8       # HTTP 连接/接收超时，单位秒
 REFRESH_MS = 10000     # 行情刷新间隔，10000ms = 10秒
 CHART_REFRESH_MS = 30000  # 分时图刷新间隔，30秒
 
-# ===== 内存缓冲区 =====
-# 128x128 RGB565 一帧需要 128*128*2 = 32768 字节。
-# 先 gc.collect() 再申请大块连续内存，减少堆碎片导致的 MemoryError。
-gc.collect()
-
-# app.py 自己申请整屏缓冲区。
-# 现在 app 不再 import ota，启动时内存比之前宽裕。
-gc.collect()
-frame_buf = bytearray(W * H * 2)
-fb = framebuf.FrameBuffer(frame_buf, W, H, framebuf.RGB565)
+# 整屏缓冲区已在文件顶部、import 驱动之前申请。
+# 128x128 RGB565 = 32768 字节。
 
 # 8x8 临时字符缓冲区，用于把内置字体放大绘制。
 char_buf = bytearray(8 * 8 * 2)
@@ -118,7 +114,10 @@ chart_state = None   # stockchart 模块返回的状态字典
 clock_state = None   # clockpage 模块返回的状态字典
 clockpage = None     # 时钟页模块，按需加载
 morepage = None      # 更多页二维码模块，按需加载
+netpage = None       # 网络页模块，按需加载
+net_state = None
 press_ignore_until = 0  # 按压锁，防止按键抖动造成刚进分时图又退出
+last_wifi_try = 0
 
 # ===== 初始化硬件 SPI =====
 # 只使用 MOSI 和 SCK，TFT 是单向显示，不需要 MISO。
@@ -284,7 +283,9 @@ def draw_header():
         if i == page_index:
             fb.hline(x, 18, 32, NEON)
 
-    # 右上角 8x8 联网状态块：绿色正常，红色断网。
+    # 右上角状态块同时作为第四个页签；选中时加边框。
+    if page_index == 3:
+        fb.rect(112, 3, 12, 12, NEON)
     fb.fill_rect(116, 5, 8, 8, GREEN if online else RED)
     fb.hline(2, 19, 124, NEON_DIM)
 
@@ -323,6 +324,13 @@ def draw_ui():
             morepage.draw(more_ctx)
         else:
             draw_placeholder("更", "多", "QR PAGE")
+        return
+
+    if page_index == 3:
+        if net_state is not None and netpage is not None:
+            netpage.draw(net_ctx, net_state)
+        else:
+            fb.text("WIFI PAGE", 24, 54, DIM)
         return
 
     # 三行股票：每行高 34px，从 y=22 开始排列。
@@ -412,89 +420,6 @@ def draw_boot(msg):
 wlan = network.WLAN(network.STA_IF)
 
 
-def decode_chunked(data):
-    """解析 HTTP chunked 响应体。
-
-    每段前面是十六进制长度，后面是数据。
-    """
-    out = bytearray()
-    while data:
-        pos = data.find(b"\r\n")
-        if pos < 0:
-            break
-        line = data[:pos].split(b";")[0]
-        try:
-            size = int(line.decode(), 16)
-        except Exception:
-            break
-        if size == 0:
-            break
-        start = pos + 2
-        out.extend(data[start:start + size])
-        data = data[start + size + 2:]
-    return bytes(out)
-
-
-def http_get_bytes(host, path):
-    """发送极简 HTTP/1.0 GET，返回响应体 bytes。
-
-    自己控制超时，不依赖 urequests；腾讯行情返回 GBK，
-    这里只解析数字字段，所以不需要中文解码。
-    """
-    last = None
-    # 最多尝试 2 次：手机热点/DNS 偶发失败时能自动重试。
-    for attempt in range(2):
-        try:
-            # DNS 解析后优先选择 IPv4，ESP32 对 IPv4 更稳定。
-            infos = socket.getaddrinfo(host, 80)
-            addr = infos[0][-1]
-            for info in infos:
-                if info[0] == socket.AF_INET:
-                    addr = info[-1]
-                    break
-
-            s = socket.socket()
-            # 8 秒超时，防止网络异常时主程序永远卡住。
-            s.settimeout(HTTP_TIMEOUT)
-            chunks = []
-            try:
-                s.connect(addr)
-                # 使用 HTTP/1.0 并关闭连接，服务器发完会主动断开。
-                req = ("GET " + path + " HTTP/1.0\r\n"
-                       + "Host: " + host + "\r\n"
-                       + "User-Agent: ESP32\r\n"
-                       + "Referer: http://finance.qq.com/\r\n"
-                       + "Connection: close\r\n\r\n")
-                s.send(req.encode())
-                # 循环接收，直到服务器关闭连接或超时。
-                while True:
-                    try:
-                        chunk = s.recv(1024)
-                    except OSError:
-                        break
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-            finally:
-                s.close()
-
-            # 把 HTTP 头和正文分开；正文才是行情文本。
-            raw = b"".join(chunks)
-            head, sep, body = raw.partition(b"\r\n\r\n")
-            if not sep:
-                raise OSError("bad http response")
-            # 某些代理会返回 chunked 编码，需要先解码。
-            if b"transfer-encoding: chunked" in head.lower():
-                body = decode_chunked(body)
-            print("QUOTE HTTP OK", len(body))
-            return body
-        except Exception as e:
-            last = e
-            print("QUOTE HTTP retry", e)
-            time.sleep(1)
-    raise last
-
-
 def parse_quotes(body):
     """解析腾讯行情文本。
 
@@ -525,16 +450,18 @@ def parse_quotes(body):
 
 
 def wifi_connect():
-    """连接 WiFi；最多等待 20 秒，避免死等。"""
+    """优先连接 wifi.json；失败后 30 秒内不重复发起连接。"""
+    global last_wifi_try
     try:
         wlan.active(True)
         if wlan.isconnected():
             return True
-        wlan.connect(WIFI_SSID, WIFI_PASS)
-        for _ in range(20):
-            if wlan.isconnected():
-                return True
-            time.sleep(1)
+        now = time.ticks_ms()
+        if last_wifi_try and time.ticks_diff(now, last_wifi_try) < 30000:
+            return False
+        last_wifi_try = now
+        import wifi_store
+        return wifi_store.auto_connect(wlan, WIFI_SSID, WIFI_PASS)
     except Exception as e:
         print("WiFi error:", e)
     return wlan.isconnected()
@@ -547,7 +474,8 @@ def fetch_quotes():
         online = False
         return False
     try:
-        body = http_get_bytes(
+        import webclient
+        body = webclient.http_get_bytes(
             "qt.gtimg.cn",
             "/q=sz300750,sh515880,sh603225,sh600519"
         )
@@ -580,30 +508,23 @@ last_fetch = time.ticks_ms()
 
 # 分时图模块需要的绘图环境和数据源。
 # 只有按压进入分时图时才 import stockchart，减少启动内存。
-chart_ctx = {
-    "fb": fb,
-    "tft": tft,
-    "frame_buf": frame_buf,
-    "W": W,
-    "H": H,
-    "BG": BG,
-    "NEON": NEON,
-    "NEON_DIM": NEON_DIM,
-    "TEXT": TEXT,
-    "DIM": DIM,
-    "UP": UP,
-    "DOWN": DOWN,
-    "FLAT": FLAT,
-    "WHITE": WHITE,
-    "draw_name": draw_mixed_name,
-    "fmt_price": fmt_price,
-    "fill_circle": fill_circle,
-    "http_get": http_get_bytes,
-    "stocks": STOCKS,
-    "quotes": QUOTES,
-}
 
-clock_ctx = {
+
+
+def close_net():
+    """离开网络页时卸载 netpage，释放界面内存。"""
+    global net_state, netpage
+    net_state = None
+    try:
+        del netpage
+    except Exception:
+        pass
+    netpage = None
+    sys.modules.pop("netpage", None)
+    gc.collect()
+
+
+ui_ctx = {
     "fb": fb,
     "tft": tft,
     "frame_buf": frame_buf,
@@ -620,23 +541,21 @@ clock_ctx = {
     "WHITE": WHITE,
     "GREEN": GREEN,
     "RED": RED,
+    "draw_name": draw_mixed_name,
     "draw_scaled": draw_text_scaled,
-    "http_get": http_get_bytes,
+    "fmt_price": fmt_price,
+    "fill_circle": fill_circle,
+    "http_get": None,
+    "stocks": STOCKS,
+    "quotes": QUOTES,
+    "fb_color": fb_color,
+    "wlan": wlan,
 }
 
-
-more_ctx = {
-    "fb": fb,
-    "tft": tft,
-    "frame_buf": frame_buf,
-    "W": W,
-    "H": H,
-    "BG": BG,
-    "WHITE": WHITE,
-    "GREEN": GREEN,
-    "TEXT": TEXT,
-    "DIM": DIM,
-}
+chart_ctx = ui_ctx
+clock_ctx = ui_ctx
+more_ctx = ui_ctx
+net_ctx = ui_ctx
 
 
 def close_more():
@@ -654,13 +573,18 @@ def close_more():
 def close_clock():
     """离开时钟页时卸载时钟模块，释放内存。"""
     global clock_state, clockpage
+    try:
+        if clock_state is not None and clockpage is not None:
+            clockpage.close(clock_state)
+    except Exception:
+        pass
     clock_state = None
     try:
         del clockpage
     except Exception:
         pass
     clockpage = None
-    sys.modules.pop("clockpage", None)
+    sys.modules.pop("clockui", None)
     sys.modules.pop("clockfont", None)
     gc.collect()
 
@@ -709,7 +633,7 @@ while True:
             if steps:
                 new_selected = selected + steps
                 if new_selected < 0:
-                    page_index = 2
+                    page_index = 3
                     selected = 0
                 elif new_selected >= len(STOCKS):
                     page_index = 1
@@ -745,7 +669,7 @@ while True:
             if clock_state is None:
                 try:
                     gc.collect()
-                    import clockpage
+                    import clockui as clockpage
                     clock_state = clockpage.open_page(clock_ctx)
                 except Exception as e:
                     print("CLOCK error:", e)
@@ -771,7 +695,7 @@ while True:
                     if clock_state is not None:
                         clockpage.update(clock_ctx, clock_state)
 
-        else:
+        elif page_index == 2:
             # 更多页：首次进入才加载二维码模块。
             if morepage is None:
                 try:
@@ -784,8 +708,7 @@ while True:
             if steps:
                 close_more()
                 if steps > 0:
-                    page_index = 0
-                    selected = 0
+                    page_index = 3
                 else:
                     page_index = 1
                 show_ui()
@@ -795,5 +718,37 @@ while True:
                 selected = 0
                 press_ignore_until = time.ticks_ms() + 300
                 show_ui()
+
+        else:
+            # 网络页：状态块作为第四个页签。
+            if net_state is None:
+                try:
+                    gc.collect()
+                    import netpage
+                    net_state = netpage.open_page(net_ctx)
+                except Exception as e:
+                    print("NET error:", e)
+                    net_state = None
+
+            if net_state is not None:
+                if netpage.is_busy(net_state):
+                    if steps:
+                        netpage.on_rotate(net_ctx, net_state, steps)
+                    if pressed:
+                        netpage.on_press(net_ctx, net_state)
+                    netpage.update(net_ctx, net_state)
+                else:
+                    if steps:
+                        close_net()
+                        if steps > 0:
+                            page_index = 0
+                            selected = 0
+                        else:
+                            page_index = 2
+                        show_ui()
+                    elif pressed:
+                        netpage.on_press(net_ctx, net_state)
+                    if net_state is not None:
+                        netpage.update(net_ctx, net_state)
 
     time.sleep_ms(5)
