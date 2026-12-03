@@ -27,6 +27,7 @@ from sharedbuf import frame_buf, fb
 
 from ili9163 import ILI9163
 from stockfont import FONTS16, FONTS12
+from stockcfg import load_stocks
 from ec11 import EC11
 
 # 启动板载 LED 1Hz 心跳：亮 0.5 秒、灭 0.5 秒，用于判断程序是否仍在运行。
@@ -96,12 +97,8 @@ RED = UP                         # 断网状态点
 # 元组格式：(显示名称, 纯数字代码, 腾讯接口代码)
 # 名称是本地硬编码的，因为腾讯接口返回的名称是 GBK 编码，
 # ESP32 端直接解析数字字段，不依赖中文编码转换。
-STOCKS = (
-    ("宁德时代", "300750", "sz300750"),
-    ("通信ETF国泰", "515880", "sh515880"),
-    ("新凤鸣", "603225", "sh603225"),
-    ("贵州茅台", "600519", "sh600519"),
-)
+# 启动时从 stocks.json 读取，最多 8 只；文件不存在则使用内置 4 只。
+STOCKS = load_stocks()
 
 QUOTES = {}       # 行情缓存：code -> {"price": 价格, "pct": 涨跌幅}
 online = False    # 最近一次行情请求是否成功
@@ -154,6 +151,7 @@ tft.fill(0x0000)
 encoder = EC11(pin_a=32, pin_b=33, pin_sw=25)
 
 selected = 0       # 当前高亮的股票行
+stock_offset = 0   # 当前显示的 4 行起始索引
 confirmed = -1     # 最近一次按压确认的股票行，-1 表示还没确认
 
 
@@ -194,6 +192,12 @@ def draw_cn12(ch, x, y, color):
     code = (data[0] << 16) | (data[1] << 8) | data[2]
     glyph = FONTS12.get(code)
     if glyph is None:
+        # 自设别名可能包含 stockfont 没有的字，使用 Flash 备用字库。
+        try:
+            import aliasfont
+            aliasfont.draw(fb, ch, x, y, color)
+        except Exception:
+            pass
         return
     for row in range(12):
         left = glyph[row * 2]
@@ -236,6 +240,7 @@ def draw_mixed_name(name, x, y, color):
             fb.text(ch, x, y + 3, color)
             x += 8
         else:
+            # 优先使用内置字模；只有内置字模缺字时才加载备用字库。
             draw_cn12(ch, x, y, color)
             x += 12
 
@@ -290,6 +295,15 @@ def draw_header():
     fb.hline(2, 19, 124, NEON_DIM)
 
 
+def ensure_stock_visible():
+    """保证 selected 落在当前 4 行窗口内。"""
+    global stock_offset
+    if selected < stock_offset:
+        stock_offset = selected
+    elif selected >= stock_offset + 4:
+        stock_offset = selected - 3
+
+
 def draw_placeholder(cn1, cn2, sub):
     """绘制时钟页和第三个预留页的占位界面。"""
     draw_cn16(cn1, 48, 44, NEON)
@@ -333,11 +347,13 @@ def draw_ui():
             fb.text("WIFI PAGE", 24, 54, DIM)
         return
 
-    # 三行股票：每行高 34px，从 y=22 开始排列。
-    for i, item in enumerate(STOCKS):
-        name, code, symbol = item
-        # 四行紧凑布局：每行 26px，四个股票正好放进 128px 高度。
-        row_y = 22 + i * 26
+    # 最多 8 只，屏幕只显示 4 行；旋转到边界时滚动。
+    for slot in range(4):
+        i = stock_offset + slot
+        if i >= len(STOCKS):
+            break
+        name, code, symbol = STOCKS[i]
+        row_y = 22 + slot * 26
         bg = ROW_BG1 if (i % 2 == 0) else ROW_BG2
         fb.fill_rect(2, row_y, 124, 25, bg)
 
@@ -363,7 +379,8 @@ def draw_ui():
         # 左侧 3px 色条用涨跌颜色，快速表达方向。
         fb.fill_rect(2, row_y, 3, 25, color)
         draw_mixed_name(name, 5, row_y + 1, TEXT)
-        fb.text(code, 5, row_y + 13, DIM)
+        # 显示带市场前缀的完整代码，例如 SZ300750 / SH600519。
+        fb.text(symbol.upper(), 5, row_y + 13, DIM)
 
         if q:
             # 价格右对齐：每个 8x8 字符宽 8px。
@@ -468,22 +485,34 @@ def wifi_connect():
 
 
 def fetch_quotes():
-    """请求并更新三只股票行情；失败时保留旧数据。"""
+    """请求当前股票列表行情；合并请求缺失时逐只补请求。"""
     global online
     if not wifi_connect():
         online = False
         return False
     try:
         import webclient
-        body = webclient.http_get_bytes(
-            "qt.gtimg.cn",
-            "/q=sz300750,sh515880,sh603225,sh600519"
-        )
+        symbols = ",".join(item[2] for item in STOCKS)
+        print("QUOTE REQ", symbols)
+        body = webclient.http_get_bytes("qt.gtimg.cn", "/q=" + symbols)
         q = parse_quotes(body)
+
+        # 合并请求偶尔会漏掉某只（尤其新加的基金/ETF），逐只补一次。
+        for item in STOCKS:
+            code = item[1]
+            symbol = item[2]
+            if code not in q:
+                try:
+                    one = webclient.http_get_bytes("qt.gtimg.cn", "/q=" + symbol)
+                    q.update(parse_quotes(one))
+                except Exception as e:
+                    print("QUOTE missing", symbol, e)
+
         if not q:
             raise OSError("empty quote data")
         QUOTES.update(q)
         online = True
+        print("QUOTE GOT", len(q), "OF", len(STOCKS))
         gc.collect()
         return True
     except Exception as e:
@@ -505,6 +534,17 @@ else:
 # 首次数据到手后绘制完整界面。
 show_ui()
 last_fetch = time.ticks_ms()
+
+# OLED 状态屏独立初始化；没有接屏时不影响主程序。
+statusoled = None
+try:
+    import statusoled as _oled
+    if _oled.init():
+        statusoled = _oled
+        print("OLED ready")
+except Exception as e:
+    print("OLED init skip:", e)
+    statusoled = None
 
 # 分时图模块需要的绘图环境和数据源。
 # 只有按压进入分时图时才 import stockchart，减少启动内存。
@@ -584,7 +624,9 @@ def close_clock():
     except Exception:
         pass
     clockpage = None
-    sys.modules.pop("clockui", None)
+    sys.modules.pop("clockx", None)
+    sys.modules.pop("clockdraw", None)
+    sys.modules.pop("clocknet", None)
     sys.modules.pop("clockfont", None)
     gc.collect()
 
@@ -601,6 +643,34 @@ def close_chart():
         pass
     sys.modules.pop("stockchart", None)
     gc.collect()
+
+
+def update_status_oled():
+    """每秒刷新一次独立 OLED；失败不影响主界面。"""
+    if statusoled is None:
+        return
+    try:
+        page = "CHART" if view_mode == 1 else (
+            "QUOTE" if page_index == 0 else
+            "CLOCK" if page_index == 1 else
+            "MORE" if page_index == 2 else "NET")
+        try:
+            connected = wlan.isconnected()
+            ip = wlan.ifconfig()[0] if connected else "--"
+            rssi = wlan.status("rssi") if connected else 0
+        except Exception:
+            connected = False
+            ip = "--"
+            rssi = 0
+        temp = None
+        hum = None
+        if clock_state is not None:
+            temp = clock_state.get("temp")
+            hum = clock_state.get("hum")
+        statusoled.tick(connected, ip, rssi, gc.mem_free(),
+                        time.ticks_ms() // 1000, page, online, temp, hum)
+    except Exception as e:
+        print("OLED tick error:", e)
 
 
 # ===== 主循环 =====
@@ -635,11 +705,14 @@ while True:
                 if new_selected < 0:
                     page_index = 3
                     selected = 0
+                    stock_offset = 0
                 elif new_selected >= len(STOCKS):
                     page_index = 1
                     selected = 0
+                    stock_offset = 0
                 else:
                     selected = new_selected
+                    ensure_stock_visible()
                 show_ui()
 
             if pressed:
@@ -669,7 +742,7 @@ while True:
             if clock_state is None:
                 try:
                     gc.collect()
-                    import clockui as clockpage
+                    import clockx as clockpage
                     clock_state = clockpage.open_page(clock_ctx)
                 except Exception as e:
                     print("CLOCK error:", e)
@@ -688,6 +761,7 @@ while True:
                         else:
                             page_index = 0
                             selected = len(STOCKS) - 1
+                            stock_offset = max(0, len(STOCKS) - 4)
                         close_clock()
                         show_ui()
                     elif pressed:
@@ -716,6 +790,7 @@ while True:
                 close_more()
                 page_index = 0
                 selected = 0
+                stock_offset = 0
                 press_ignore_until = time.ticks_ms() + 300
                 show_ui()
 
@@ -743,6 +818,7 @@ while True:
                         if steps > 0:
                             page_index = 0
                             selected = 0
+                            stock_offset = 0
                         else:
                             page_index = 2
                         show_ui()
@@ -751,4 +827,5 @@ while True:
                     if net_state is not None:
                         netpage.update(net_ctx, net_state)
 
+    update_status_oled()
     time.sleep_ms(5)

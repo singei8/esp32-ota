@@ -1,10 +1,10 @@
 {
-  "version": "20261203-174019",
+  "version": "20261203-224404",
   "files": [
     {
       "name": "app.py",
-      "size": 24660,
-      "sha256": "562528c301c6764367b9f076fd1c8302b25dad48787004441f80f555b288ce84"
+      "size": 27560,
+      "sha256": "de48bd865a56a1456020b778a7e8b21e8fa38500f14385e45030b6bf8c2be532"
     },
     {
       "name": "stockfont.py",
@@ -42,9 +42,19 @@
       "sha256": "6a95b4b73da13c647d25a74bdf2752b39fbb5a915e6c075c75f7de6ad45549c9"
     },
     {
-      "name": "clockui.py",
-      "size": 17846,
-      "sha256": "da5144a9335393b0aa684820b552c15e376ee5feca3ef10534ed753f1d1a5157"
+      "name": "clockx.py",
+      "size": 3519,
+      "sha256": "9618dbd045e313bca5444ba4d9c85ef2d78fee11c8b3a73c0b5dde5cf567aa37"
+    },
+    {
+      "name": "clockdraw.py",
+      "size": 3953,
+      "sha256": "93a159fb8dcbd18a63cc81a93e77ab0f97b05a6fcfe8d26fe3dd4a84f109f3b5"
+    },
+    {
+      "name": "clocknet.py",
+      "size": 8748,
+      "sha256": "f4e2ad38f2f2aacbfab9250f0df35764bd9dcb3be3f4c1788fff8b977f83fd5f"
     },
     {
       "name": "morepage.py",
@@ -63,8 +73,8 @@
     },
     {
       "name": "wifisetup.py",
-      "size": 10171,
-      "sha256": "ad5efb7ed582bcdf6b57c01674d6e9d49f7e6dd03f58312262439dcf94b1203b"
+      "size": 11424,
+      "sha256": "9cd39afc007bb577c97e1bf66a0818f16aef06ffb134d91a68b61fdc504ee52f"
     },
     {
       "name": "webclient.py",
@@ -75,6 +85,36 @@
       "name": "sharedbuf.py",
       "size": 268,
       "sha256": "d89db1f9fabfc55b48ff48a5745a31a01f745d2583fff5bedb9af8ad6e640351"
+    },
+    {
+      "name": "statusoled.py",
+      "size": 2222,
+      "sha256": "1e329eafea29af785679e60b90e352d2bb43c5fd37a1c0eda709bcd6813d362a"
+    },
+    {
+      "name": "stockcfg.py",
+      "size": 2366,
+      "sha256": "27b483806bdc062eb31973c20d21c6bd4f78aad9789b78a884314c39a5042a2a"
+    },
+    {
+      "name": "stockweb.py",
+      "size": 4887,
+      "sha256": "10deff5921c68940acfd3cd290c0b4597ade0bd07fedd2b276f0843e86d4f0dd"
+    },
+    {
+      "name": "stock.html",
+      "size": 2519,
+      "sha256": "54e8135dab1d9925638ad71f22a34f67d59e258984b13693d21af59b2a835a75"
+    },
+    {
+      "name": "aliasfont.py",
+      "size": 1786,
+      "sha256": "d2ef1ed7ebd7b57ea8de90be0b910172e675c9ca4ec77f37d66d1fc71eea0bb8"
+    },
+    {
+      "name": "aliasfont.bin",
+      "size": 208462,
+      "sha256": "b54a112fd631d72db8982d77a68bb7fe73b9f5b4775de4bbe0b71756f381d3da"
     }
   ]
 }

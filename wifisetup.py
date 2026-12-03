@@ -114,6 +114,7 @@ __ERROR__
 <button type="submit">保存并连接</button>
 </form>
 <p><small>连接成功后 ESP32 会自动重启并连接此 WiFi。</small></p>
+<p><a href="/stocks" style="color:#5ee7ff">股票设置</a></p>
 </main></body></html>"""
     return html.replace("__ERROR__", err).replace("__OPTIONS__", options)
 
@@ -123,6 +124,7 @@ def _send(conn, body, status="200 OK"):
     data = body.encode("utf-8")
     head = ("HTTP/1.0 " + status + "\r\n"
             + "Content-Type: text/html; charset=utf-8\r\n"
+            + "Cache-Control: no-store\r\n"
             + "Content-Length: " + str(len(data)) + "\r\n"
             + "Connection: close\r\n\r\n")
     try:
@@ -188,6 +190,36 @@ def _handle(conn, sta):
         _send(conn, "", "204 No Content")
         return
 
+    if (path.startswith("/stocks") or path.startswith("/add_stock")
+            or path.startswith("/edit_stock") or path.startswith("/del_stock")
+            or path.startswith("/restart")):
+        length = 0
+        for line in lines[1:]:
+            if line.lower().startswith(b"content-length:"):
+                try:
+                    length = int(line.split(b":", 1)[1].strip())
+                except Exception:
+                    length = 0
+        try:
+            while len(body) < length:
+                chunk = conn.recv(512)
+                if not chunk:
+                    break
+                body += chunk
+        except Exception:
+            pass
+        if path.startswith("/restart"):
+            _send(conn, "<h1>ESP32 restarting</h1>")
+            time.sleep(1)
+            machine.reset()
+            return
+        try:
+            import stockweb
+            _send(conn, stockweb.handle(method, path, body))
+        except Exception as e:
+            print("STOCK error:", e)
+            _send(conn, "<h1>股票设置失败</h1><p>" + _html_escape(str(e)) + "</p>")
+        return
     if method == "POST" and path.startswith("/save"):
         length = 0
         for line in lines[1:]:

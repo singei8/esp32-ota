@@ -29,13 +29,21 @@ FILES = [
     "ec11.py",
     "stockchart.py",
     "clockfont.py",
-    "clockui.py",
+    "clockx.py",
+    "clockdraw.py",
+    "clocknet.py",
     "morepage.py",
     "netpage.py",
     "wifi_store.py",
     "wifisetup.py",
     "webclient.py",
     "sharedbuf.py",
+    "statusoled.py",
+    "stockcfg.py",
+    "stockweb.py",
+    "stock.html",
+    "aliasfont.py",
+    "aliasfont.bin",
 ]
 
 
