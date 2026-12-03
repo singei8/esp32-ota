@@ -50,7 +50,7 @@ def _parse_row(row, times, prices):
     prices.append(price)
 
 
-def fetch_minute(ctx, symbol):
+def _fetch_once(ctx, symbol, host=HOST):
     """用流式 HTTP 解析东方财富当日分时数据。
 
     不把整个 JSON 响应放进一个大 bytes，避免 17KB 级别的
@@ -67,20 +67,21 @@ def fetch_minute(ctx, symbol):
         + "&fields2=f51,f53"
         + "&iscr=0&ndays=1"
     )
-    host = HOST
     s = None
     global _HOST_IP
     try:
         # 第一次解析后缓存 IP，后续打开分时图不再重复 DNS。
-        if _HOST_IP is None:
+        if host == HOST and _HOST_IP is not None:
+            addr = _HOST_IP
+        else:
             infos = socket.getaddrinfo(host, 80)
             addr = infos[0][-1]
             for info in infos:
                 if info[0] == socket.AF_INET:
                     addr = info[-1]
                     break
-            _HOST_IP = addr
-        addr = _HOST_IP
+            if host == HOST:
+                _HOST_IP = addr
 
         s = socket.socket()
         s.settimeout(10)
@@ -143,14 +144,19 @@ def fetch_minute(ctx, symbol):
                 break
             buf.extend(chunk)
 
-        # 响应最后一行以 "] 结束
-        if state == 2:
-            end2 = bytes(buf).find(b'"]')
-            if end2 > 0:
-                _parse_row(bytes(buf[:end2]), times, prices)
+        # 响应最后一行以 "] 结束。
+        # 如果连接被中途重置，可能只收到一部分数据，必须判为失败并重试。
+        if state != 2:
+            raise OSError("incomplete trends data")
+        end2 = bytes(buf).find(b'"]')
+        if end2 < 0:
+            raise OSError("incomplete minute response")
+        _parse_row(bytes(buf[:end2]), times, prices)
 
+        # 盘中接口只返回到当前分钟，可能不到 241 个点，
+        # 不能把不足 200 点当成失败。
         if len(prices) < 2:
-            raise OSError("no minute data")
+            raise OSError("minute data too short")
 
         # 128 像素屏幕最多画 102 个横向点，241 点没必要全保留。
         # 隔点采样到约 121 点，减少数组和绘图压力。
@@ -182,6 +188,22 @@ def fetch_minute(ctx, symbol):
         except Exception:
             pass
 
+
+
+
+def fetch_minute(ctx, symbol):
+    """分时图请求：主源失败时切换备用域名。"""
+    global _HOST_IP
+    hosts = (HOST, "push2his.eastmoney.com")
+    for attempt in range(2):
+        for host in hosts:
+            result = _fetch_once(ctx, symbol, host)
+            if result is not None:
+                return result
+            _HOST_IP = None
+            print("MINUTE retry", host)
+            time.sleep(0.25)
+    return None
 
 
 def draw_loading(ctx, state):
